@@ -15,6 +15,10 @@ import { downloadAdminWorkbook } from "@/admin/lib/exporters/xlsx";
 import { downloadAdminPdf } from "@/admin/lib/exporters/pdf";
 import { toast } from "sonner";
 import type { AdminLeadRow } from "@/admin/lib/selectors";
+import { LeadParserModal } from "@/components/LeadParserModal";
+import { BookingContractModal } from "@/components/BookingContractModal";
+import { LeadSmartMatcher } from "@/components/LeadSmartMatcher";
+import { Sparkles, FileCheck, PlusCircle } from "lucide-react";
 
 export const Route = createFileRoute("/admin/leads")({
   component: AdminLeads,
@@ -26,6 +30,8 @@ function AdminLeads() {
   const [filters, setFilters] = useState<AdminFilters>(defaultAdminFilters);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [drawer, setDrawer] = useState<AdminLeadRow | null>(null);
+  const [isParserOpen, setIsParserOpen] = useState(false);
+  const [contractLead, setContractLead] = useState<AdminLeadRow["lead"] | null>(null);
 
   const sources = useMemo(() => Array.from(new Set(leads.map((l) => l.source))), [leads]);
   const filtered = useMemo(() => applyFilters(rows, filters), [rows, filters]);
@@ -56,7 +62,16 @@ function AdminLeads() {
 
   return (
     <AdminShell title="Master Lead Console" sub={`${filtered.length} of ${rows.length} leads · full control`}>
-      <AdminFilterBar filters={filters} onChange={setFilters} tcms={tcms} sources={sources} />
+      <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+        <AdminFilterBar filters={filters} onChange={setFilters} tcms={tcms} sources={sources} />
+        <Button
+          onClick={() => setIsParserOpen(true)}
+          className="bg-sky-600 hover:bg-sky-500 text-white text-xs gap-1.5 font-medium"
+        >
+          <Sparkles className="h-4 w-4" />
+          Direct Lead Parser
+        </Button>
+      </div>
 
       <div className="rounded-xl border border-border bg-card/60 p-3 flex items-center justify-between flex-wrap gap-2">
         <div className="text-xs text-muted-foreground">
@@ -106,7 +121,7 @@ function AdminLeads() {
                     <button onClick={() => setDrawer(r)} className="font-medium hover:underline text-left">{r.lead.name}</button>
                     <div className="text-[10px] text-muted-foreground font-mono">{r.lead.phone}</div>
                   </td>
-                  <td className="p-2"><span className="text-[10px] px-1.5 py-0.5 rounded bg-muted">{r.lead.stage}</span></td>
+                  <td className="p-2"><span className="text-[10px] px-1.5 py-0.5 rounded bg-muted uppercase font-semibold">{r.lead.stage}</span></td>
                   <td className="p-2">{r.tcm?.name ?? "—"}</td>
                   <td className="p-2 truncate max-w-[120px]">{r.lead.preferredArea}</td>
                   <td className="p-2 text-right font-mono text-accent">{r.probability}%</td>
@@ -116,12 +131,12 @@ function AdminLeads() {
                   <td className="p-2 text-right font-mono text-[10px]">{r.tours.length}/{r.visits.length}/{r.calls.length}</td>
                   <td className="p-2">
                     <div className="flex gap-1">
+                      <Button size="sm" variant="ghost" className="h-6 text-[10px] text-sky-400 hover:text-sky-300" onClick={() => setContractLead(r.lead)}>
+                        <FileCheck className="h-3 w-3 mr-1" />
+                        Receipt
+                      </Button>
                       <Button size="sm" variant="ghost" className="h-6 text-[10px]" onClick={() => forceCloseLead(r.lead.id, "won", r.lead.budget)}>Won</Button>
                       <Button size="sm" variant="ghost" className="h-6 text-[10px]" onClick={() => forceCloseLead(r.lead.id, "lost", "admin force-close")}>Lost</Button>
-                      <Button size="sm" variant="ghost" className="h-6 text-[10px]" onClick={() => {
-                        const note = prompt("Intervention note?");
-                        if (note) flagIntervention(r.lead.id, note);
-                      }}>Flag</Button>
                     </div>
                   </td>
                 </tr>
@@ -132,24 +147,63 @@ function AdminLeads() {
         </div>
       </div>
 
-      {drawer && <LeadDrawer row={drawer} rows={rows} onClose={() => setDrawer(null)} />}
+      {/* Drawer */}
+      {drawer && (
+        <LeadDrawer
+          row={drawer}
+          rows={rows}
+          onClose={() => setDrawer(null)}
+          onGenerateContract={() => setContractLead(drawer.lead)}
+        />
+      )}
+
+      {/* Direct Ingestion Parser Modal */}
+      <LeadParserModal isOpen={isParserOpen} onClose={() => setIsParserOpen(false)} />
+
+      {/* Digital Tenant Booking Receipt Modal */}
+      {contractLead && (
+        <BookingContractModal
+          lead={contractLead}
+          isOpen={!!contractLead}
+          onClose={() => setContractLead(null)}
+        />
+      )}
     </AdminShell>
   );
 }
 
-function LeadDrawer({ row, rows, onClose }: { row: AdminLeadRow; rows: AdminLeadRow[]; onClose: () => void }) {
+function LeadDrawer({
+  row,
+  rows,
+  onClose,
+  onGenerateContract,
+}: {
+  row: AdminLeadRow;
+  rows: AdminLeadRow[];
+  onClose: () => void;
+  onGenerateContract: () => void;
+}) {
   const { tcms } = useApp();
   return (
     <div className="fixed inset-0 z-50 flex">
       <div className="flex-1 bg-black/30" onClick={onClose} />
-      <div className="w-full max-w-md bg-background border-l border-border overflow-auto p-4 space-y-3">
-        <div className="flex items-center justify-between">
+      <div className="w-full max-w-xl bg-background border-l border-border overflow-auto p-4 space-y-4">
+        <div className="flex items-center justify-between border-b border-border pb-3">
           <div>
             <div className="text-lg font-display font-semibold">{row.lead.name}</div>
             <div className="text-[11px] text-muted-foreground font-mono">{row.lead.phone}</div>
           </div>
-          <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+          <div className="flex items-center gap-2">
+            <Button size="sm" onClick={onGenerateContract} className="bg-sky-600 hover:bg-sky-500 text-white text-xs gap-1">
+              <FileCheck className="h-3.5 w-3.5" />
+              Token Receipt PDF
+            </Button>
+            <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+          </div>
         </div>
+
+        {/* AI Inventory Smart Matcher & Revival Prompt */}
+        <LeadSmartMatcher lead={row.lead} />
 
         <div className="grid grid-cols-2 gap-2 text-xs">
           <Stat k="Stage" v={row.lead.stage} />
@@ -184,17 +238,6 @@ function LeadDrawer({ row, rows, onClose }: { row: AdminLeadRow; rows: AdminLead
           <Button size="sm" variant="outline" onClick={() => forceCloseLead(row.lead.id, "won", row.lead.budget)}>Force Won</Button>
           <Button size="sm" variant="destructive" onClick={() => forceCloseLead(row.lead.id, "lost", "admin")}>Force Lost</Button>
         </div>
-
-        {row.objections.length > 0 && (
-          <div>
-            <div className="text-[10px] uppercase text-muted-foreground mb-1">Objection history</div>
-            <ul className="space-y-1 text-xs">
-              {row.objections.slice(0, 5).map((o) => (
-                <li key={o.id} className="flex justify-between"><span>{o.code}</span><span className="text-muted-foreground">{o.resolution}</span></li>
-              ))}
-            </ul>
-          </div>
-        )}
       </div>
     </div>
   );
